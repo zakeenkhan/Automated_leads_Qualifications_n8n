@@ -1,0 +1,882 @@
+{
+  "name": "Lead Processing & Routing",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "id": "7b7d73e7-eeb9-4ddb-8639-42bb4b8a3eba",
+      "name": "Excel Trigger (Every 5 Minutes)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg",
+          "mode": "list",
+          "cachedResultName": "Frejun Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Frejun leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": []
+        },
+        "options": {}
+      },
+      "id": "fa27d80f-580f-4a95-a205-1dd972c7de55",
+      "name": "Read New Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        624
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0qSnKiWwwx14freJ",
+          "name": "Google Sheets OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "status-empty",
+              "leftValue": "={{ ($json.STATUS + \"\").trim() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f29e3cbd-86a4-4dfb-815b-17d47c50e049",
+      "name": "Filter Already Processed",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst seen = {};\nconst keeps = [];\nconst dels = [];\nfor (const it of items) {\n  const row = it.json || {};\n  const name = String(row.NAME == null ? '' : row.NAME).trim().toLowerCase();\n  const email = String(row.EMAIL == null ? '' : row.EMAIL).trim().toLowerCase();\n  const key = name + '||' + email;\n  if (!name && !email) {\n    // Blank rows are not treated as duplicates of each other\n    keeps.push(Object.assign({}, row, { _route: 'keep' }));\n  } else if (seen[key]) {\n    dels.push(Object.assign({}, row, { _route: 'delete' }));\n  } else {\n    seen[key] = true;\n    keeps.push(Object.assign({}, row, { _route: 'keep' }));\n  }\n}\n// Delete duplicate rows bottom-up so row numbers don't shift while deleting\ndels.sort(function (a, b) { return Number(b.row_number) - Number(a.row_number); });\n// Keep rows first (updates by row_number happen while sheet is intact), then deletes\nconst out = keeps.concat(dels);\nreturn out.map(function (r) { return { json: r }; });"
+      },
+      "id": "b773a128-ae11-439b-b58f-29f9fef2580b",
+      "name": "Deduplicate Leads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "route-keep",
+              "leftValue": "={{ $json._route }}",
+              "rightValue": "keep",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6775605d-8a9d-42db-9042-4a38cc974a9e",
+      "name": "Keep or Delete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1168,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "email-valid",
+              "leftValue": "={{ /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(($json.EMAIL + \"\").trim()) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "budget-valid",
+              "leftValue": "={{ parseFloat(($json.BUDGET + \"\").replace(/[^0-9.]/g, \"\")) > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "country-valid",
+              "leftValue": "={{ ($json.COUNTRY + \"\").trim().length > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "861ef5bf-af35-4d71-b228-d6c8bc68e892",
+      "name": "Validate Required Fields",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1520,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const LF = String.fromCharCode(10);\nconst TIER1 = [\"US\",\"USA\",\"UNITED STATES\",\"UNITED STATES OF AMERICA\",\"UK\",\"UNITED KINGDOM\",\"CANADA\",\"AUSTRALIA\",\"GERMANY\"];\n\n// Map an ISO currency code to its display symbol\nconst CODE_TO_SYMBOL = {\n  USD: \"$\", EUR: \"\\u20AC\", GBP: \"\\u00A3\", INR: \"\\u20B9\", JPY: \"\\u00A5\",\n  CAD: \"CA$\", AUD: \"A$\", CHF: \"CHF \", CNY: \"\\u00A5\", AED: \"AED \"\n};\n\n// Fallback: infer a currency symbol from the lead's country\nfunction currencyFromCountry(c) {\n  const u = String(c || \"\").trim().toUpperCase();\n  if (u === \"US\" || u === \"USA\" || u === \"UNITED STATES\" || u === \"UNITED STATES OF AMERICA\") return \"$\";\n  if (u === \"UK\" || u === \"UNITED KINGDOM\" || u === \"ENGLAND\" || u === \"GREAT BRITAIN\") return \"\\u00A3\";\n  if (u === \"INDIA\") return \"\\u20B9\";\n  if (u === \"CANADA\") return \"CA$\";\n  if (u === \"AUSTRALIA\") return \"A$\";\n  if (u === \"JAPAN\") return \"\\u00A5\";\n  if (u === \"CHINA\") return \"\\u00A5\";\n  if (u === \"SWITZERLAND\") return \"CHF \";\n  if (u === \"UAE\" || u === \"UNITED ARAB EMIRATES\") return \"AED \";\n  // Eurozone\n  const EURO = [\"GERMANY\",\"FRANCE\",\"ITALY\",\"SPAIN\",\"NETHERLANDS\",\"BELGIUM\",\"AUSTRIA\",\"PORTUGAL\",\"IRELAND\",\"FINLAND\",\"GREECE\",\"LUXEMBOURG\",\"SLOVAKIA\",\"SLOVENIA\",\"ESTONIA\",\"LATVIA\",\"LITHUANIA\",\"CROATIA\",\"CYPRUS\",\"MALTA\"];\n  if (EURO.indexOf(u) !== -1) return \"\\u20AC\";\n  return \"\";\n}\n\nconst row = $input.first().json || {};\nconst name = String(row.NAME == null ? \"\" : row.NAME).trim();\nconst email = String(row.EMAIL == null ? \"\" : row.EMAIL).trim();\nconst phone = String(row.PHONE == null ? \"\" : row.PHONE).trim();\nconst country = String(row.COUNTRY == null ? \"\" : row.COUNTRY).trim();\nconst source = String(row.SOURCE == null ? \"\" : row.SOURCE).trim();\n\nconst rawBudget = String(row.BUDGET == null ? \"\" : row.BUDGET).trim();\n\n// budget: strip currency + separators, take lower bound of any range\nconst bm = rawBudget.replace(/,/g, \"\").match(/\\d+(\\.\\d+)?/);\nconst budget = bm ? parseFloat(bm[0]) : NaN;\n\n// Detect the currency the user actually entered.\n// 1) explicit currency code (USD, EUR, ...) anywhere in the value\n// 2) explicit currency symbol in the value\n// 3) fall back to the currency of the lead's country\nlet currencySymbol = \"\";\nconst codeMatch = rawBudget.toUpperCase().match(/\\b(USD|EUR|GBP|INR|JPY|CAD|AUD|CHF|CNY|AED)\\b/);\nif (codeMatch) {\n  currencySymbol = CODE_TO_SYMBOL[codeMatch[1]] || \"\";\n} else {\n  const symbolMatch = rawBudget.match(/[$\\u20AC\\u00A3\\u20B9\\u00A5]/);\n  if (symbolMatch) {\n    currencySymbol = symbolMatch[0];\n  } else {\n    currencySymbol = currencyFromCountry(country);\n  }\n}\n\n// Build a human-friendly budget string that keeps the sign, e.g. \"$8000\" or \"\\u20AC8000\"\nconst budgetDisplay = isNaN(budget)\n  ? \"N/A\"\n  : (currencySymbol ? currencySymbol + String(budget) : String(budget));\n\nconst isTier1 = TIER1.indexOf(country.toUpperCase()) !== -1;\n\nconst qualified = !isNaN(budget) && (budget >= 5000 || (isTier1 && budget >= 1000));\nconst status = qualified ? \"Qualified\" : \"Not Qualified\";\n\nconst slackText = [\n  \":tada: *New Qualified Lead*\",\n  \"*Name:* \" + (name || \"N/A\"),\n  \"*Email:* \" + (email || \"N/A\"),\n  \"*Phone:* \" + (phone || \"N/A\"),\n  \"*Country:* \" + (country || \"N/A\"),\n  \"*Budget:* \" + budgetDisplay,\n  \"*Source:* \" + (source || \"N/A\"),\n  \"*Status:* \" + status,\n].join(LF);\n\nreturn [{ json: Object.assign({}, row, { _qualified: qualified, _status: status, _budgetDisplay: budgetDisplay, _currencySymbol: currencySymbol, _slackText: slackText }) }];"
+      },
+      "id": "3204a58e-b62c-4f93-b985-a17eec91ce84",
+      "name": "Qualification Logic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1824,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "qualified",
+              "leftValue": "={{ $json._qualified }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c9d37187-ced3-4253-a82b-5923878aa5af",
+      "name": "Qualified?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2064,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0A7E2LJ7EZ",
+          "mode": "list",
+          "cachedResultName": "all-zakeen"
+        },
+        "text": "={{ $json._slackText }}",
+        "otherOptions": {}
+      },
+      "id": "22bad1c5-abad-4314-8005-9470afab7a95",
+      "name": "Slack Notification",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        2384,
+        592
+      ],
+      "webhookId": "2b6646a3-8bd4-45f7-acee-02b9679a8a9f",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "xaPpSBSuQqnE0BKM",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg",
+          "mode": "list",
+          "cachedResultName": "Frejun Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Frejun leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Qualification Logic').item.json.row_number }}",
+            "STATUS": "Qualified"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "NAME",
+              "displayName": "NAME",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "EMAIL",
+              "displayName": "EMAIL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PHONE",
+              "displayName": "PHONE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "COUNTRY",
+              "displayName": "COUNTRY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "BUDGET",
+              "displayName": "BUDGET",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SOURCE",
+              "displayName": "SOURCE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "2989cff2-e827-4cb5-869f-93e7505d96f8",
+      "name": "Update Excel Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2624,
+        592
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0qSnKiWwwx14freJ",
+          "name": "Google Sheets OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "92cd4dba-f1e8-4d0f-a397-a49b26470917",
+      "name": "Split In Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        896,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg",
+          "mode": "list",
+          "cachedResultName": "Frejun Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Frejun leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "STATUS": "Not Qualified"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "NAME",
+              "displayName": "NAME",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "EMAIL",
+              "displayName": "EMAIL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PHONE",
+              "displayName": "PHONE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "COUNTRY",
+              "displayName": "COUNTRY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "BUDGET",
+              "displayName": "BUDGET",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SOURCE",
+              "displayName": "SOURCE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "c90442c4-1b9d-4ff0-bb94-8cab7deef546",
+      "name": "Update Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2176,
+        1120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0qSnKiWwwx14freJ",
+          "name": "Google Sheets OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg",
+          "mode": "list",
+          "cachedResultName": "Frejun Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Frejun leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "STATUS": "Invalid"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "NAME",
+              "displayName": "NAME",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "EMAIL",
+              "displayName": "EMAIL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PHONE",
+              "displayName": "PHONE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "COUNTRY",
+              "displayName": "COUNTRY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "BUDGET",
+              "displayName": "BUDGET",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SOURCE",
+              "displayName": "SOURCE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "STATUS",
+              "displayName": "STATUS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "3b6425b6-3e54-4ea3-86af-ea25e67624be",
+      "name": "Update Status Invalid",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1632,
+        1008
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0qSnKiWwwx14freJ",
+          "name": "Google Sheets OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "documentId": {
+          "__rl": true,
+          "value": "1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg",
+          "mode": "list",
+          "cachedResultName": "Frejun Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Frejun leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zZ_gzzVbPWlfbi3waCelLos5dQH_wYOeGep01mOyYbg/edit#gid=0"
+        },
+        "startIndex": "={{ $json.row_number }}"
+      },
+      "id": "4c98a9be-8b92-4f92-850f-148fbe2c2020",
+      "name": "Delete Duplicate Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1296,
+        912
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0qSnKiWwwx14freJ",
+          "name": "Google Sheets OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Logic Flow\n1. **Excel Trigger** — schedule polls the sheet every 5 minutes.\n2. **Read New Rows** — reads the leads sheet.\n3. **Filter Already Processed** — keeps only rows where STATUS is empty (only current/new values pass).\n4. **Deduplicate Leads** — groups unprocessed rows by NAME + EMAIL. First occurrence is kept; later duplicates are flagged for deletion (bottom-up).\n5. **Split In Batches** — processes 1 row at a time. Kept rows run first, then duplicates are deleted.\n6. **Keep or Delete?** — routes each row.\n   - Duplicate → **Delete Duplicate Row** (physically removes the row).\n   - Keep → **Validate Required Fields**.\n7. **Validate Required Fields** — Email, Budget, Country present/valid.\n   - Invalid → **Update Status Invalid**.\n   - Valid → **Qualification Logic**.\n8. **Qualified?** — Budget ≥ 5000, or Tier-1 country & Budget ≥ 1000.\n   - Qualified → **Slack Notification** (one message per unique lead) → **Update Excel Status** (Qualified).\n   - Not Qualified → **Update Status** (Not Qualified).\n9. Each branch loops back to the next row.",
+        "height": 1080
+      },
+      "id": "6593fd12-beea-4042-b6bd-612cade660ec",
+      "name": "Logic Flow Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2864,
+        544
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Excel Trigger (Every 5 Minutes)": {
+      "main": [
+        [
+          {
+            "node": "Read New Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read New Rows": {
+      "main": [
+        [
+          {
+            "node": "Filter Already Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Already Processed": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate Leads": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep or Delete?": {
+      "main": [
+        [
+          {
+            "node": "Validate Required Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Delete Duplicate Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Required Fields": {
+      "main": [
+        [
+          {
+            "node": "Qualification Logic",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Status Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualification Logic": {
+      "main": [
+        [
+          {
+            "node": "Qualified?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualified?": {
+      "main": [
+        [
+          {
+            "node": "Slack Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Notification": {
+      "main": [
+        [
+          {
+            "node": "Update Excel Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Excel Status": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Keep or Delete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Status": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Status Invalid": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Duplicate Row": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "0fe4aff7-58ec-4dee-91f7-1eff8a80719a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "25e5efbd5553971b52106e26b1bf810f63ef676484bb74566981d4503f4e93d8"
+  },
+  "nodeGroups": [],
+  "id": "87sJWlYiYaWPrMYS",
+  "tags": []
+}
